@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Android Boot Flow — Interactive</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #06080b; color: #e5e7eb;
+    font-family: -apple-system, "Inter", "Roboto", system-ui, sans-serif;
+    font-size: 14px; -webkit-font-smoothing: antialiased; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes bootdot {
+    0%, 80%, 100% { transform: translateY(0); opacity: .5; }
+    40% { transform: translateY(-12px); opacity: 1; }
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #1f2933; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #2a3744; }
+  button:hover { filter: brightness(1.1); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script src="stages.js"></script>
+<script type="text/babel" src="phone.jsx"></script>
+<script type="text/babel" src="timeline.jsx"></script>
+<script type="text/babel" src="detail-panel.jsx"></script>
+
+<script type="text/babel">
+const TOTAL_MS = window.STAGES[window.STAGES.length - 1].t1;
+const ALL_STAGES = window.STAGES;
+
+function App() {
+  const [currentMs, setCurrentMs] = React.useState(0);
+  const [isPlaying, setIsPlaying] = React.useState(false);
+  const lastTickRef = React.useRef(null);
+
+  const activeIdx = React.useMemo(() => {
+    for (let i = 0; i < ALL_STAGES.length; i++) {
+      if (currentMs < ALL_STAGES[i].t1) return i;
+    }
+    return ALL_STAGES.length - 1;
+  }, [currentMs]);
+
+  React.useEffect(() => {
+    if (!isPlaying) { lastTickRef.current = null; return; }
+    let raf;
+    const tick = (now) => {
+      if (lastTickRef.current == null) lastTickRef.current = now;
+      const dt = now - lastTickRef.current;
+      lastTickRef.current = now;
+      setCurrentMs(prev => {
+        const next = prev + dt;
+        if (next >= TOTAL_MS) {
+          setIsPlaying(false);
+          return TOTAL_MS;
+        }
+        return next;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [isPlaying]);
+
+  const onTogglePlay = () => {
+    if (currentMs >= TOTAL_MS) setCurrentMs(0);
+    setIsPlaying(p => !p);
+  };
+  const onScrub = (ms) => { setIsPlaying(false); setCurrentMs(ms); };
+  const onJumpStage = (i) => { setIsPlaying(false); setCurrentMs(ALL_STAGES[i].t0); };
+
+  const stage = ALL_STAGES[activeIdx];
+
+  return (
+    <div style={{
+      minHeight: '100vh', padding: '24px 28px',
+      display: 'flex', flexDirection: 'column', gap: 18,
+    }}>
+      {/* Header */}
+      <div style={{
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
+        gap: 24, paddingBottom: 4,
+      }}>
+        <div>
+          <div style={{
+            fontSize: 11, color: '#3ddc84', letterSpacing: 3,
+            fontFamily: 'ui-monospace, monospace', fontWeight: 600,
+          }}>SYSTEM ENGINEERING · INTERACTIVE EXPLAINER</div>
+          <div style={{
+            fontSize: 32, fontWeight: 600, marginTop: 6,
+            color: '#f3f4f6', letterSpacing: -.8,
+          }}>Android Boot Flow</div>
+          <div style={{ color: '#9ca3af', fontSize: 13, marginTop: 4 }}>
+            從 PMIC 通電到 Launcher 顯示 — 6 個關鍵階段、init.rc、SELinux、Verified Boot、Zygote fork
+          </div>
+        </div>
+        <div style={{
+          fontSize: 10, color: '#6b7280', letterSpacing: 1.5,
+          fontFamily: 'ui-monospace, monospace', textAlign: 'right',
+        }}>
+          AOSP · android-14 · arm64<br/>
+          BL2 → ABL → kernel → init → zygote → system_server
+        </div>
+      </div>
+
+      {/* Main: phone (left) + detail panel (right) */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: '320px 1fr',
+        gap: 18,
+        flex: 1, minHeight: 0,
+      }}>
+        {/* Phone column */}
+        <div style={{
+          background: '#0f1419', borderRadius: 14,
+          border: '1px solid #1f2933',
+          padding: '24px 20px',
+          display: 'flex', flexDirection: 'column',
+          alignItems: 'center', gap: 16,
+        }}>
+          <div style={{
+            fontSize: 10, color: '#6b7280', letterSpacing: 2,
+            fontFamily: 'ui-monospace, monospace', alignSelf: 'flex-start',
+          }}>DEVICE · PIXEL 8</div>
+          <Phone
+            t={currentMs / TOTAL_MS}
+            stageIdx={activeIdx}
+            totalMs={TOTAL_MS}
+            currentMs={currentMs}
+          />
+          <div style={{
+            fontSize: 11, color: '#9ca3af', textAlign: 'center',
+            fontFamily: 'ui-monospace, monospace', marginTop: 4,
+            lineHeight: 1.5,
+          }}>
+            <span style={{ color: window.STAGE_COLORS[stage.id] }}>●</span> {stage.label}
+            <div style={{ fontSize: 10, color: '#4b5563', marginTop: 2 }}>
+              t = {(currentMs/1000).toFixed(2)}s
+            </div>
+          </div>
+        </div>
+
+        {/* Detail panel */}
+        <DetailPanel stage={stage} idx={activeIdx} total={ALL_STAGES.length} />
+      </div>
+
+      {/* Timeline */}
+      <Timeline
+        stages={ALL_STAGES}
+        currentMs={currentMs}
+        totalMs={TOTAL_MS}
+        isPlaying={isPlaying}
+        activeIdx={activeIdx}
+        onScrub={onScrub}
+        onTogglePlay={onTogglePlay}
+        onJumpStage={onJumpStage}
+      />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
